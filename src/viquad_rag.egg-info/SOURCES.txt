@@ -1,0 +1,16 @@
+pyproject.toml
+src/viquad_rag/__init__.py
+src/viquad_rag/actions.py
+src/viquad_rag/adapters.py
+src/viquad_rag/app.py
+src/viquad_rag/ingest.py
+src/viquad_rag/interfaces.py
+src/viquad_rag.egg-info/PKG-INFO
+src/viquad_rag.egg-info/SOURCES.txt
+src/viquad_rag.egg-info/dependency_links.txt
+src/viquad_rag.egg-info/requires.txt
+src/viquad_rag.egg-info/top_level.txt
+src/viquad_rag/eval/__init__.py
+src/viquad_rag/eval/recall.py
+tests/test_actions.py
+tests/test_ingest.py

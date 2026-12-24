@@ -11,13 +11,13 @@ Dựa trên [PRD.md](./PRD.md), [GLOSSARY.md](../GLOSSARY.md) và [ADR 0001](./a
 **Xong khi**: ba mục `TBD` trong PRD được cập nhật bằng giá trị thật.
 
 ## M0. Khung dự án + baseline (học: State, `@action`, đồ thị tuyến tính)
-- [ ] Khởi tạo repo `viquad-rag`: `pyproject.toml`, pin dependency, `.gitignore` (không commit key, model, vector store), pre-commit.
-- [ ] `ingest.py`: tải dataset, chuẩn hoá NFC, khử trùng lặp theo `hash(title, context)` → **Passage** (kỳ vọng ~5.109; kiểm tra bằng số đếm thực), tách **Question Case** riêng với `gold_passage_id`.
-- [ ] Tính trước embedding `bge-m3`, nạp ChromaDB.
-- [ ] Đồ thị tuyến tính: `embed_query` → `retrieve` → `generate_answer`; State chỉ chứa dữ liệu tuần tự hoá được; dependency tiêm bằng `.bind(...)`.
-- [ ] `eval/`: Recall@5 trên `validation`; test đơn vị cho từng **Burr Action** với `pytest`.
+- [x] Khởi tạo repo `viquad-rag`: `pyproject.toml`, pin dependency (`requirements.txt`), `.gitignore` (không commit key, model, vector store), test offline.
+- [x] `ingest.py`: tải dataset, chuẩn hoá NFC, khử trùng lặp theo `hash(title, context)` → **Passage** (đo thực tế: **5.317** Passage từ 39.569 dòng gốc), tách **Question Case** riêng với `gold_passage_id`.
+- [x] Tính trước embedding `bge-m3`, nạp ChromaDB (`chroma_count = 5317`).
+- [x] Đồ thị tuyến tính: `embed_query` → `retrieve` → `generate_answer`; State chỉ chứa dữ liệu tuần tự hoá được; dependency tiêm bằng `.bind(...)`.
+- [x] `eval/`: Recall@5 trên `validation` đạt **0.8628** (2.289 / 2.653 câu có đáp án); test đơn vị cho từng **Burr Action** với `pytest` (6/6 pass).
 
-**Xong khi**: số liệu Recall@5 baseline đã ghi lại → hiệu chỉnh lại các ngưỡng trong PRD mục 1.
+**Xong khi**: số liệu Recall@5 baseline đã ghi lại → hiệu chỉnh lại các ngưỡng trong PRD mục 1. *(Đã xong 2026-12-24)*
 
 ## M1. Rẽ nhánh và Abstention (học: transitions `when`/`expr`/`default`)
 - [ ] BM25 + RRF (hybrid); reranker bật/tắt bằng cấu hình; chỉ rerank top-20.

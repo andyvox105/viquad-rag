@@ -6,8 +6,8 @@ Nguồn: phiên grill-with-docs ngày 2026-12-24. Thuật ngữ theo [GLOSSARY.m
 
 - **Problem Statement**: Hầu hết demo RAG không biết từ chối khi kho tri thức không có đáp án, và người học khó thấy bên trong luồng quyết định của một ứng dụng LLM.
 - **Proposed Solution**: Hệ thống hỏi đáp tiếng Việt trên Apache Burr, dùng UIT-ViQuAD2.0. Nó trả lời có trích dẫn **Passage**, biết thực hiện **Abstention** kèm gợi ý, và có bảng đánh giá trực tiếp.
-- **Success Criteria** (ngưỡng tạm, hiệu chỉnh lại sau M0):
-  1. Recall@5 ≥ 0.85 trên **Eval Case** có đáp án.
+- **Success Criteria** (đã hiệu chỉnh phần Recall@5 sau baseline M0; các mục còn lại vẫn là tạm):
+  1. Recall@5 ≥ 0.90 trên **Eval Case** có đáp án khi bật hybrid + reranker (baseline dense M0 đạt **0.8628** trên 2.653 câu `validation`).
   2. **Abstention** đúng ≥ 0.75 và false-abstain ≤ 0.15 trên `test` (ngưỡng chỉnh trên `validation`, đo `test` một lần).
   3. Độ trễ p95 < 8 giây trên bản deploy.
   4. Bản demo công khai chạy, chi phí phát sinh bằng 0.

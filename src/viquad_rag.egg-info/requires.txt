@@ -1,0 +1,7 @@
+burr[start]
+datasets
+chromadb
+sentence-transformers
+google-genai
+python-dotenv
+pytest

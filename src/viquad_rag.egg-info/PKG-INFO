@@ -1,0 +1,12 @@
+Metadata-Version: 2.4
+Name: viquad-rag
+Version: 0.0.1
+Summary: Vietnamese RAG on Apache Burr using UIT-ViQuAD2.0
+Requires-Python: >=3.12
+Requires-Dist: burr[start]
+Requires-Dist: datasets
+Requires-Dist: chromadb
+Requires-Dist: sentence-transformers
+Requires-Dist: google-genai
+Requires-Dist: python-dotenv
+Requires-Dist: pytest
