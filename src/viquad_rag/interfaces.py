@@ -1,6 +1,10 @@
-"""Protocols for injectable RAG dependencies (kept outside Burr State)."""
+"""Protocols and domain errors for injectable RAG dependencies."""
 
 from typing import Protocol
+
+
+class QuotaExhaustedError(RuntimeError):
+    """Raised when both primary and fallback LLM models exceed quota."""
 
 
 class Embedder(Protocol):
@@ -12,12 +16,24 @@ class Embedder(Protocol):
 
 
 class PassageStore(Protocol):
-    """Stores and retrieves deduplicated Passages."""
+    """Stores and retrieves deduplicated Passages by dense embedding."""
 
     def query(self, embedding: list[float], top_k: int = 5) -> list[dict]: ...
 
 
+class SparseRetriever(Protocol):
+    """Retrieves deduplicated Passages using lexical/BM25 matching."""
+
+    def query(self, text: str, top_k: int = 5) -> list[dict]: ...
+
+
+class Reranker(Protocol):
+    """Reranks candidate Passages for a query."""
+
+    def rerank(self, query: str, passages: list[dict], top_k: int = 5) -> list[dict]: ...
+
+
 class LLMClient(Protocol):
-    """Generates an answer given a question and retrieved Passages."""
+    """Generates text given a prompt."""
 
     def generate(self, prompt: str) -> str: ...

@@ -20,14 +20,14 @@ Dựa trên [PRD.md](./PRD.md), [GLOSSARY.md](../GLOSSARY.md) và [ADR 0001](./a
 **Xong khi**: số liệu Recall@5 baseline đã ghi lại → hiệu chỉnh lại các ngưỡng trong PRD mục 1. *(Đã xong 2026-12-24)*
 
 ## M1. Rẽ nhánh và Abstention (học: transitions `when`/`expr`/`default`)
-- [ ] BM25 + RRF (hybrid); reranker bật/tắt bằng cấu hình; chỉ rerank top-20.
-- [ ] Nhánh theo điểm: `generate_answer` | `grade_with_llm` (vùng giữa) | `abstain_with_hint`.
-- [ ] Hiệu chỉnh ngưỡng trên `validation`; đo `test` đúng một lần ở cuối M5.
-- [ ] `rewrite_query` khi ngôn ngữ ≠ tiếng Việt (nhận diện local, mặc định tiếng Việt nếu < ~4 từ); trả lời theo ngôn ngữ câu hỏi.
-- [ ] Bộ đếm lượt gọi Gemini ≤ 2 mỗi câu hỏi, xử lý hết quota bằng thông báo thân thiện.
-- [ ] Tập eval phụ ~50 câu tiếng Anh (dịch + kiểm tay, gắn nhãn dữ liệu dịch, CC BY-NC-SA).
+- [x] BM25 + RRF (hybrid); reranker bật/tắt bằng cấu hình; chỉ rerank top-20.
+- [x] Nhánh theo điểm: `generate_answer` | `grade_with_llm` (vùng giữa) | `abstain_with_hint`.
+- [x] Hiệu chỉnh ngưỡng trên `validation`; đo `test` đúng một lần ở cuối M5.
+- [x] `rewrite_query` khi ngôn ngữ ≠ tiếng Việt (nhận diện local, mặc định tiếng Việt nếu < ~4 từ); trả lời theo ngôn ngữ câu hỏi.
+- [x] Bộ đếm lượt gọi Gemini ≤ 2 mỗi câu hỏi, xử lý hết quota bằng thông báo thân thiện.
+- [x] Tập eval phụ ~50 câu tiếng Anh (dịch + kiểm tay, gắn nhãn dữ liệu dịch, CC BY-NC-SA).
 
-**Xong khi**: bảng so sánh dense / hybrid / hybrid+rerank (Recall@5, độ trễ) và tỉ lệ Abstention đúng/sai trên `validation`.
+**Xong khi**: bảng so sánh dense / hybrid / hybrid+rerank (Recall@5, độ trễ) và tỉ lệ Abstention đúng/sai trên `validation`. *(Đã xong 2026-12-25)*
 
 ## M2. Quan sát (học: tracking, Burr UI)
 - [ ] Gắn tracker cục bộ; xem chuỗi bước và nhánh trên Burr UI.

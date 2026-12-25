@@ -1,11 +1,14 @@
-"""Concrete adapters for BGE-M3 embeddings, ChromaDB, and Gemini."""
+"""Concrete adapters for BGE-M3 embeddings, ChromaDB, BGE reranker, and Gemini."""
 
+import math
 import os
 from typing import Any
 
 import chromadb
 from google import genai
-from sentence_transformers import SentenceTransformer
+from sentence_transformers import CrossEncoder, SentenceTransformer
+
+from viquad_rag.interfaces import QuotaExhaustedError
 
 
 class BgeM3Embedder:
@@ -88,12 +91,51 @@ class ChromaPassageStore:
         return out
 
 
+def _is_quota_error(exc: Exception) -> bool:
+    msg = str(exc).lower()
+    return any(
+        token in msg
+        for token in ("429", "resource_exhausted", "quota", "rate limit", "ratelimit")
+    )
+
+
+class BgeReranker:
+    """Local multilingual cross-encoder reranker."""
+
+    def __init__(
+        self,
+        model_name: str = "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1",
+        max_candidates: int = 20,
+    ) -> None:
+        self._model = CrossEncoder(model_name)
+        self._max_candidates = max_candidates
+
+    def rerank(self, query: str, passages: list[dict], top_k: int = 5) -> list[dict]:
+        """Rerank up to max_candidates Passages and return top_k with sigmoid scores."""
+        if not passages:
+            return []
+        candidates = passages[: self._max_candidates]
+        pairs = [(query, f"{p.get('title', '')}\n{p['context']}") for p in candidates]
+        raw_scores = self._model.predict(pairs)
+
+        scored: list[dict] = []
+        for p, raw in zip(candidates, raw_scores):
+            prob = 1.0 / (1.0 + math.exp(-float(raw)))
+            item = dict(p)
+            item["score"] = float(prob)
+            scored.append(item)
+
+        scored.sort(key=lambda item: item["score"], reverse=True)
+        return scored[:top_k]
+
+
 class GeminiLLMClient:
-    """Gemini API client using google-genai (reads GEMINI_API_KEY)."""
+    """Gemini API client with automatic fallback between two Flash Lite models."""
 
     def __init__(
         self,
         model: str = "gemini-3.5-flash-lite",
+        fallback_model: str | None = "gemini-3.1-flash-lite",
         api_key: str | None = None,
     ) -> None:
         key = api_key or os.environ.get("GEMINI_API_KEY")
@@ -101,10 +143,27 @@ class GeminiLLMClient:
             raise ValueError("GEMINI_API_KEY environment variable is required")
         self._client = genai.Client(api_key=key)
         self._model = model
+        self._fallback_model = fallback_model
 
     def generate(self, prompt: str) -> str:
-        response = self._client.models.generate_content(
-            model=self._model,
-            contents=prompt,
-        )
-        return (response.text or "").strip()
+        models = [self._model]
+        if self._fallback_model and self._fallback_model != self._model:
+            models.append(self._fallback_model)
+
+        last_quota_exc: Exception | None = None
+        for model_name in models:
+            try:
+                response = self._client.models.generate_content(
+                    model=model_name,
+                    contents=prompt,
+                )
+                return (response.text or "").strip()
+            except Exception as exc:
+                if _is_quota_error(exc):
+                    last_quota_exc = exc
+                    continue
+                raise
+
+        raise QuotaExhaustedError(
+            "All configured Gemini models exceeded their quota."
+        ) from last_quota_exc
