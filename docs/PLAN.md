@@ -30,10 +30,10 @@ Dựa trên [PRD.md](./PRD.md), [GLOSSARY.md](../GLOSSARY.md) và [ADR 0001](./a
 **Xong khi**: bảng so sánh dense / hybrid / hybrid+rerank (Recall@5, độ trễ) và tỉ lệ Abstention đúng/sai trên `validation`. *(Đã xong 2026-12-25)*
 
 ## M2. Quan sát (học: tracking, Burr UI)
-- [ ] Gắn tracker cục bộ; xem chuỗi bước và nhánh trên Burr UI.
-- [ ] Chụp ảnh các trường hợp: trả lời, abstain, rewrite.
+- [x] Gắn tracker cục bộ; xem chuỗi bước và nhánh trên Burr UI.
+- [x] Chụp ảnh các trường hợp: trả lời, abstain, rewrite.
 
-**Xong khi**: mỗi nhánh có ít nhất một trace dùng được trong README.
+**Xong khi**: mỗi nhánh có ít nhất một trace dùng được trong README. *(Đã xong 2026-12-25)*
 
 ## M3. Persistence (học: persister, tiếp tục từ chỗ dừng)
 - [ ] Persister SQLite ở local; kịch bản ngắt giữa chừng rồi khôi phục (kiểm chứng bằng test chứ không chỉ chạy tay).

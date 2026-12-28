@@ -1,5 +1,7 @@
 """Unit tests for M1 Burr Actions and conditional transition graph."""
 
+import httpx
+import pytest
 from burr.core import State
 
 from tests.fakes import (
@@ -205,3 +207,79 @@ def test_graph_quota_exhausted_returns_friendly_message():
     assert state["quota_exhausted"] is True
     assert state["abstained"] is True
     assert state["answer"] == OUT_OF_QUOTA_VI
+
+
+def test_build_app_writes_local_trace_when_tracking_enabled(tmp_path):
+    app = build_app(
+        embedder=FakeEmbedder([0.2, 0.8]),
+        store=FakePassageStore(_sample_passages(3, score=0.9)),
+        llm=FakeLLMClient(reply="Hà Nội [p1]."),
+        reranker=FakeReranker(scores=[0.9, 0.4, 0.2]),
+        use_reranker=True,
+        enable_tracking=True,
+        tracking_project="viquad-rag-test",
+        tracking_dir=str(tmp_path),
+        app_id="trace-enabled-1",
+    )
+    action_obj, _, _ = app.run(
+        halt_after=["generate_answer", "abstain_with_hint"],
+        inputs={"question": "Thủ đô của Việt Nam là gì?"},
+    )
+    assert action_obj.name == "generate_answer"
+    assert (tmp_path / "viquad-rag-test" / "trace-enabled-1").exists()
+
+
+def test_build_app_writes_nothing_when_tracking_disabled(tmp_path):
+    app = build_app(
+        embedder=FakeEmbedder([0.2, 0.8]),
+        store=FakePassageStore(_sample_passages(3, score=0.9)),
+        llm=FakeLLMClient(reply="Hà Nội [p1]."),
+        reranker=FakeReranker(scores=[0.9, 0.4, 0.2]),
+        use_reranker=True,
+        enable_tracking=False,
+        tracking_project="viquad-rag-test",
+        tracking_dir=str(tmp_path),
+        app_id="trace-disabled-1",
+    )
+    action_obj, _, _ = app.run(
+        halt_after=["generate_answer", "abstain_with_hint"],
+        inputs={"question": "Thủ đô của Việt Nam là gì?"},
+    )
+    assert action_obj.name == "generate_answer"
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_groq_llm_client_success_and_fallback():
+    from viquad_rag.adapters import GroqLLMClient
+    from viquad_rag.interfaces import QuotaExhaustedError
+
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        import json
+
+        body = json.loads(request.content.decode("utf-8"))
+        calls.append(body["model"])
+        if body["model"] == "openai/gpt-oss-120b":
+            return httpx.Response(429, json={"error": "rate_limit"})
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": "YES"}}]},
+        )
+
+    client = GroqLLMClient(
+        api_key="test-key",
+        transport=httpx.MockTransport(handler),
+    )
+    assert client.generate("grade this") == "YES"
+    assert calls == ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]
+
+    def always_429(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(429, json={"error": "rate_limit"})
+
+    exhausted_client = GroqLLMClient(
+        api_key="test-key",
+        transport=httpx.MockTransport(always_429),
+    )
+    with pytest.raises(QuotaExhaustedError):
+        exhausted_client.generate("grade this")

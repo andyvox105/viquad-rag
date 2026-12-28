@@ -1,6 +1,7 @@
 """Burr application builder for the M1 branching RAG pipeline."""
 
 from burr.core import Application, ApplicationBuilder, default, expr, when
+from burr.tracking import LocalTrackingClient
 
 from viquad_rag.actions import (
     abstain_with_hint,
@@ -33,6 +34,11 @@ def build_app(
     high_threshold: float = 0.65,
     low_threshold: float = 0.35,
     max_llm_calls: int = 2,
+    enable_tracking: bool = False,
+    tracking_project: str = "viquad-rag",
+    tracking_dir: str = "~/.burr",
+    app_id: str | None = None,
+    partition_key: str | None = None,
 ) -> Application:
     """Build the M1 branching Burr application with bound dependencies."""
     reranker_active = bool(use_reranker and reranker is not None)
@@ -85,7 +91,7 @@ def build_app(
         ]
     )
 
-    return (
+    builder = (
         ApplicationBuilder()
         .with_actions(**actions_map)
         .with_transitions(*transitions)
@@ -106,5 +112,10 @@ def build_app(
             quota_exhausted=False,
         )
         .with_entrypoint("detect_language")
-        .build()
     )
+    if app_id or partition_key:
+        builder = builder.with_identifiers(app_id=app_id, partition_key=partition_key)
+    if enable_tracking:
+        tracker = LocalTrackingClient(project=tracking_project, storage_dir=tracking_dir)
+        builder = builder.with_tracker(tracker)
+    return builder.build()

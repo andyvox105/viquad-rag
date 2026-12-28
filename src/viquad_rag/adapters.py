@@ -1,10 +1,11 @@
-"""Concrete adapters for BGE-M3 embeddings, ChromaDB, BGE reranker, and Gemini."""
+"""Concrete adapters for BGE-M3 embeddings, ChromaDB, BGE reranker, Gemini, and Groq."""
 
 import math
 import os
 from typing import Any
 
 import chromadb
+import httpx
 from google import genai
 from sentence_transformers import CrossEncoder, SentenceTransformer
 
@@ -166,4 +167,66 @@ class GeminiLLMClient:
 
         raise QuotaExhaustedError(
             "All configured Gemini models exceeded their quota."
+        ) from last_quota_exc
+
+
+class GroqLLMClient:
+    """Groq OpenAI-compatible chat completions client with model fallback."""
+
+    _ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
+
+    def __init__(
+        self,
+        model: str = "openai/gpt-oss-120b",
+        fallback_model: str | None = "openai/gpt-oss-20b",
+        api_key: str | None = None,
+        timeout: float = 30.0,
+        transport: httpx.BaseTransport | None = None,
+    ) -> None:
+        key = api_key or os.environ.get("GROQ_API_KEY")
+        if not key:
+            raise ValueError("GROQ_API_KEY environment variable is required")
+        self._api_key = key
+        self._model = model
+        self._fallback_model = fallback_model
+        self._timeout = timeout
+        self._transport = transport
+
+    def generate(self, prompt: str) -> str:
+        models = [self._model]
+        if self._fallback_model and self._fallback_model != self._model:
+            models.append(self._fallback_model)
+
+        last_quota_exc: Exception | None = None
+        headers = {
+            "Authorization": f"Bearer {self._api_key}",
+            "Content-Type": "application/json",
+        }
+        with httpx.Client(timeout=self._timeout, transport=self._transport) as client:
+            for model_name in models:
+                try:
+                    resp = client.post(
+                        self._ENDPOINT,
+                        headers=headers,
+                        json={
+                            "model": model_name,
+                            "messages": [{"role": "user", "content": prompt}],
+                            "temperature": 0.0,
+                        },
+                    )
+                    if resp.status_code == 429:
+                        resp.raise_for_status()
+                    resp.raise_for_status()
+                    data = resp.json()
+                    return (
+                        data["choices"][0]["message"]["content"] or ""
+                    ).strip()
+                except httpx.HTTPStatusError as exc:
+                    if exc.response.status_code == 429 or _is_quota_error(exc):
+                        last_quota_exc = exc
+                        continue
+                    raise
+
+        raise QuotaExhaustedError(
+            "All configured Groq models exceeded their quota."
         ) from last_quota_exc
