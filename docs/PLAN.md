@@ -63,7 +63,7 @@ Dựa trên [PRD.md](./PRD.md), [GLOSSARY.md](../GLOSSARY.md) và [ADR 0001](./a
 M-1 → M0 → M1 → (M2, M3 song song được) → M4 → M5. M1 phụ thuộc baseline của M0.
 
 ## Quy tắc Git & GitHub Issue / Label (bắt buộc)
-- Khi hoàn thành mỗi milestone (đã pass kiểm thử): **bắt buộc** `git commit` theo Conventional Commits và `git push origin main` (chỉ push nhánh thường, không force-push).
+- Khi hoàn thành mỗi milestone (đã pass kiểm thử): **chỉ** `git commit` ở local theo Conventional Commits và chờ người dùng review trước khi `git push`.
 - Khi hoàn thành và đóng một Issue: **bắt buộc** gỡ các nhãn trạng thái (`ready-for-agent`, `blocked`, `needs-info`).
 - Khi Issue tiền đề đã đóng theo mục **Phụ thuộc**: **bắt buộc** gỡ `blocked` và gắn `ready-for-agent` cho các Issue kế tiếp đã đủ điều kiện triển khai.
 
