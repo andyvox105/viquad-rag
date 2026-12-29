@@ -1,6 +1,10 @@
 """Burr Actions for the M1 branching RAG graph with Abstention and rewrite_query."""
 
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import AbstractContextManager, nullcontext
+
 from burr.core import State, action
+from burr.visibility import TracerFactory
 
 from viquad_rag.interfaces import (
     Embedder,
@@ -20,6 +24,11 @@ OUT_OF_QUOTA_EN = (
     "The demo has temporarily reached its daily Gemini API quota. "
     "Please try again after the daily quota resets."
 )
+
+
+def _span(tracer: TracerFactory | None, name: str) -> AbstractContextManager:
+    """Return a Burr trace span context manager, or a no-op if tracer is None."""
+    return tracer(name) if tracer is not None else nullcontext()
 
 
 def _out_of_quota_message(language: str) -> str:
@@ -126,12 +135,16 @@ def rewrite_query(
     writes=["question", "retrieval_query", "query_embedding"],
 )
 def embed_query(
-    state: State, embedder: Embedder, question: str | None = None
+    state: State,
+    embedder: Embedder,
+    question: str | None = None,
+    __tracer: TracerFactory | None = None,
 ) -> tuple[dict, State]:
     """Embed the retrieval query (or question) into a JSON-serializable float list."""
     active_question: str = question if question is not None else state.get("question", "")
     active_query: str = state.get("retrieval_query") or active_question
-    embedding = [float(x) for x in embedder.embed_query(active_query)]
+    with _span(__tracer, "embed"):
+        embedding = [float(x) for x in embedder.embed_query(active_query)]
     result = {
         "question": active_question,
         "retrieval_query": active_query,
@@ -151,19 +164,42 @@ def retrieve_hybrid(
     candidate_k: int = 20,
     top_k: int = 5,
     use_reranker: bool = True,
+    parallel_retrieval: bool = False,
+    __tracer: TracerFactory | None = None,
 ) -> tuple[dict, State]:
     """Retrieve Passages via dense or dense+BM25 RRF fusion."""
     query_embedding: list[float] = state["query_embedding"]
     active_query: str = state.get("retrieval_query") or state.get("question", "")
 
-    dense_passages = store.query(query_embedding, top_k=candidate_k)
-    if sparse_retriever is not None:
-        sparse_passages = sparse_retriever.query(active_query, top_k=candidate_k)
-        candidates = reciprocal_rank_fusion(
-            [dense_passages, sparse_passages], top_k=candidate_k
-        )
+    if sparse_retriever is not None and parallel_retrieval:
+        with _span(__tracer, "parallel_dense_bm25"):
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                dense_future = pool.submit(
+                    store.query, query_embedding, top_k=candidate_k
+                )
+                sparse_future = pool.submit(
+                    sparse_retriever.query, active_query, top_k=candidate_k
+                )
+                dense_passages = dense_future.result()
+                sparse_passages = sparse_future.result()
+        with _span(__tracer, "rrf_fusion"):
+            candidates = reciprocal_rank_fusion(
+                [dense_passages, sparse_passages], top_k=candidate_k
+            )
     else:
-        candidates = dense_passages[:candidate_k]
+        with _span(__tracer, "dense_search"):
+            dense_passages = store.query(query_embedding, top_k=candidate_k)
+        if sparse_retriever is not None:
+            with _span(__tracer, "bm25_search"):
+                sparse_passages = sparse_retriever.query(
+                    active_query, top_k=candidate_k
+                )
+            with _span(__tracer, "rrf_fusion"):
+                candidates = reciprocal_rank_fusion(
+                    [dense_passages, sparse_passages], top_k=candidate_k
+                )
+        else:
+            candidates = dense_passages[:candidate_k]
 
     passages = candidates if use_reranker else candidates[:top_k]
     top_score = float(passages[0]["score"]) if passages else 0.0
@@ -184,11 +220,13 @@ def rerank(
     reranker: Reranker,
     top_k: int = 5,
     max_candidates: int = 20,
+    __tracer: TracerFactory | None = None,
 ) -> tuple[dict, State]:
     """Rerank top candidate Passages (capped at max_candidates=20) and keep top_k."""
     active_query: str = state.get("retrieval_query") or state.get("question", "")
     candidates: list[dict] = list(state["retrieved_passages"])[:max_candidates]
-    reranked = reranker.rerank(active_query, candidates, top_k=top_k)
+    with _span(__tracer, "rerank"):
+        reranked = reranker.rerank(active_query, candidates, top_k=top_k)
     top_score = float(reranked[0]["score"]) if reranked else 0.0
     result = {
         "retrieved_passages": reranked,
