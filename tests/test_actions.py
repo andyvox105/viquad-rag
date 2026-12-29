@@ -216,6 +216,7 @@ def test_build_app_writes_local_trace_when_tracking_enabled(tmp_path):
         llm=FakeLLMClient(reply="Hà Nội [p1]."),
         reranker=FakeReranker(scores=[0.9, 0.4, 0.2]),
         use_reranker=True,
+        mode="local",
         enable_tracking=True,
         tracking_project="viquad-rag-test",
         tracking_dir=str(tmp_path),
@@ -283,3 +284,149 @@ def test_groq_llm_client_success_and_fallback():
     )
     with pytest.raises(QuotaExhaustedError):
         exhausted_client.generate("grade this")
+
+
+def test_build_app_public_mode_rejects_tracking_and_persistence(tmp_path):
+    from viquad_rag.app import build_app
+
+    base_kwargs = dict(
+        embedder=FakeEmbedder([0.2, 0.8]),
+        store=FakePassageStore(_sample_passages(2, score=0.9)),
+        llm=FakeLLMClient(reply="Hà Nội [p1]."),
+    )
+
+    with pytest.raises(ValueError, match="Public mode"):
+        build_app(**base_kwargs, mode="public", enable_tracking=True)
+
+    with pytest.raises(ValueError, match="Public mode"):
+        build_app(
+            **base_kwargs,
+            mode="public",
+            enable_persistence=True,
+            persister_db_path=str(tmp_path / "state.db"),
+        )
+
+    with pytest.raises(ValueError, match="Public mode"):
+        build_app(
+            **base_kwargs,
+            mode="public",
+            resume=True,
+            app_id="s1",
+        )
+
+
+def test_public_mode_persists_nothing_and_extracts_anonymous_metadata(tmp_path):
+    from viquad_rag.app import build_app, extract_anonymous_metadata
+
+    secret_question = "Thủ đô của Việt Nam là gì?"
+    app = build_app(
+        embedder=FakeEmbedder([0.2, 0.8]),
+        store=FakePassageStore(_sample_passages(3, score=0.9)),
+        llm=FakeLLMClient(reply="Hà Nội [p1]."),
+        reranker=FakeReranker(scores=[0.9, 0.4, 0.2]),
+        use_reranker=True,
+        mode="public",
+        tracking_dir=str(tmp_path / "tracking"),
+        persister_db_path=str(tmp_path / "state.db"),
+        app_id="public-session-1",
+    )
+    actions_taken: list[str] = []
+    for action_obj, _, state in app.iterate(
+        halt_after=["generate_answer", "abstain_with_hint"],
+        inputs={"question": secret_question},
+    ):
+        actions_taken.append(action_obj.name)
+
+    assert list(tmp_path.iterdir()) == []
+    meta = extract_anonymous_metadata(actions_taken, state, latency_ms=123.456)
+    assert meta == {
+        "actions_taken": [
+            "detect_language",
+            "embed_query",
+            "retrieve_hybrid",
+            "rerank",
+            "generate_answer",
+        ],
+        "abstained": False,
+        "language": "vi",
+        "llm_calls": 1,
+        "quota_exhausted": False,
+        "latency_ms": 123.46,
+    }
+    serialized = str(meta)
+    assert secret_question not in serialized
+    assert "Hà Nội" not in serialized
+
+
+def test_local_persistence_crash_and_resume(tmp_path):
+    from viquad_rag.app import build_app
+
+    class CountingEmbedder(FakeEmbedder):
+        def __init__(self, vec):
+            super().__init__(vec)
+            self.calls = 0
+
+        def embed_query(self, text: str) -> list[float]:
+            self.calls += 1
+            return super().embed_query(text)
+
+    class CountingStore(FakePassageStore):
+        def __init__(self, passages):
+            super().__init__(passages)
+            self.calls = 0
+
+        def query(self, embedding: list[float], top_k: int = 5):
+            self.calls += 1
+            return super().query(embedding, top_k=top_k)
+
+    class CrashingLLM:
+        def generate(self, prompt: str) -> str:
+            raise RuntimeError("Simulated mid-run crash")
+
+    db_path = tmp_path / "burr" / "state.db"
+    embedder = CountingEmbedder([0.2, 0.8])
+    store = CountingStore(_sample_passages(3, score=0.9))
+    reranker = FakeReranker(scores=[0.9, 0.4, 0.2])
+
+    app1 = build_app(
+        embedder=embedder,
+        store=store,
+        llm=CrashingLLM(),
+        reranker=reranker,
+        use_reranker=True,
+        mode="local",
+        enable_persistence=True,
+        persister_db_path=str(db_path),
+        app_id="session-crash-1",
+    )
+    with pytest.raises(RuntimeError, match="Simulated mid-run crash"):
+        app1.run(
+            halt_after=["generate_answer", "abstain_with_hint"],
+            inputs={"question": "Thủ đô của Việt Nam là gì?"},
+        )
+
+    assert db_path.exists()
+    assert embedder.calls == 1
+    assert store.calls == 1
+
+    app2 = build_app(
+        embedder=embedder,
+        store=store,
+        llm=FakeLLMClient(reply="Hà Nội [p1]."),
+        reranker=reranker,
+        use_reranker=True,
+        mode="local",
+        enable_persistence=True,
+        persister_db_path=str(db_path),
+        resume=True,
+        app_id="session-crash-1",
+    )
+    action_obj, _, resumed_state = app2.run(
+        halt_after=["generate_answer", "abstain_with_hint"],
+    )
+
+    assert action_obj.name == "generate_answer"
+    assert resumed_state["answer"] == "Hà Nội [p1]."
+    assert resumed_state["cited_passage_ids"] == ["p1", "p2", "p3"]
+    assert embedder.calls == 1
+    assert store.calls == 1

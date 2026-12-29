@@ -64,6 +64,7 @@ def _run_scenario(
         sparse_retriever=bm25,
         reranker=reranker,
         use_reranker=True,
+        mode="local",
         enable_tracking=True,
         tracking_project=project,
         tracking_dir=storage_dir,

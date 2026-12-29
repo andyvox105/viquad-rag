@@ -36,9 +36,9 @@ Dựa trên [PRD.md](./PRD.md), [GLOSSARY.md](../GLOSSARY.md) và [ADR 0001](./a
 **Xong khi**: mỗi nhánh có ít nhất một trace dùng được trong README. *(Đã xong 2026-12-25)*
 
 ## M3. Persistence (học: persister, tiếp tục từ chỗ dừng)
-- [ ] Persister SQLite ở local; kịch bản ngắt giữa chừng rồi khôi phục (kiểm chứng bằng test chứ không chỉ chạy tay).
-- [ ] Đảm bảo chế độ public **tắt** persistence/tracking nội dung (ADR 0001); chỉ ghi metadata ẩn danh.
-- [ ] Ghi chú thiết kế để chuyển sang Postgres sau này (chưa triển khai).
+- [x] Persister SQLite ở local; kịch bản ngắt giữa chừng rồi khôi phục (kiểm chứng bằng test chứ không chỉ chạy tay).
+- [x] Đảm bảo chế độ public **tắt** persistence/tracking nội dung (ADR 0001); chỉ ghi metadata ẩn danh.
+- [x] Ghi chú thiết kế để chuyển sang Postgres sau này (chưa triển khai) tại [postgres-migration.md](./postgres-migration.md).
 
 **Xong khi**: test khôi phục phiên pass; cấu hình public được kiểm tra không ghi câu hỏi.
 

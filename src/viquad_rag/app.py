@@ -1,6 +1,11 @@
-"""Burr application builder for the M1 branching RAG pipeline."""
+"""Burr application builder for the branching RAG pipeline."""
+
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any, Literal
 
 from burr.core import Application, ApplicationBuilder, default, expr, when
+from burr.core.persistence import SQLitePersister
 from burr.tracking import LocalTrackingClient
 
 from viquad_rag.actions import (
@@ -39,8 +44,21 @@ def build_app(
     tracking_dir: str = "~/.burr",
     app_id: str | None = None,
     partition_key: str | None = None,
+    mode: Literal["public", "local"] = "public",
+    enable_persistence: bool = False,
+    persister_db_path: str = ".burr/state.db",
+    resume: bool = False,
 ) -> Application:
-    """Build the M1 branching Burr application with bound dependencies."""
+    """Build the branching Burr application with bound dependencies."""
+    if mode not in ("public", "local"):
+        raise ValueError(f"Unsupported mode: {mode!r}. Expected 'public' or 'local'.")
+    if mode == "public" and (enable_tracking or enable_persistence or resume):
+        raise ValueError("Public mode forbids tracking and persistence (ADR 0001).")
+    if resume and not enable_persistence:
+        raise ValueError("resume=True requires enable_persistence=True.")
+    if resume and not app_id:
+        raise ValueError("resume=True requires a non-empty app_id.")
+
     reranker_active = bool(use_reranker and reranker is not None)
 
     actions_map = {
@@ -91,31 +109,69 @@ def build_app(
         ]
     )
 
+    default_state = {
+        "question": "",
+        "retrieval_query": "",
+        "language": "vi",
+        "query_embedding": [],
+        "retrieved_passages": [],
+        "top_score": 0.0,
+        "use_reranker": reranker_active,
+        "grade_passed": False,
+        "abstained": False,
+        "hint_passage": None,
+        "answer": "",
+        "cited_passage_ids": [],
+        "llm_calls": 0,
+        "quota_exhausted": False,
+    }
+
     builder = (
         ApplicationBuilder()
         .with_actions(**actions_map)
         .with_transitions(*transitions)
-        .with_state(
-            question="",
-            retrieval_query="",
-            language="vi",
-            query_embedding=[],
-            retrieved_passages=[],
-            top_score=0.0,
-            use_reranker=reranker_active,
-            grade_passed=False,
-            abstained=False,
-            hint_passage=None,
-            answer="",
-            cited_passage_ids=[],
-            llm_calls=0,
-            quota_exhausted=False,
-        )
-        .with_entrypoint("detect_language")
     )
     if app_id or partition_key:
         builder = builder.with_identifiers(app_id=app_id, partition_key=partition_key)
+
+    if enable_persistence:
+        Path(persister_db_path).parent.mkdir(parents=True, exist_ok=True)
+        persister = SQLitePersister(db_path=persister_db_path)
+        persister.initialize()
+        builder = builder.with_state_persister(persister)
+        if resume:
+            builder = builder.initialize_from(
+                initializer=persister,
+                resume_at_next_action=True,
+                default_state=default_state,
+                default_entrypoint="detect_language",
+            )
+        else:
+            builder = builder.with_state(**default_state).with_entrypoint(
+                "detect_language"
+            )
+    else:
+        builder = builder.with_state(**default_state).with_entrypoint(
+            "detect_language"
+        )
+
     if enable_tracking:
         tracker = LocalTrackingClient(project=tracking_project, storage_dir=tracking_dir)
         builder = builder.with_tracker(tracker)
     return builder.build()
+
+
+def extract_anonymous_metadata(
+    actions_taken: list[str],
+    state: Mapping[str, Any],
+    latency_ms: float,
+) -> dict[str, Any]:
+    """Extract ADR 0001-compliant anonymous run metadata without question content."""
+    return {
+        "actions_taken": list(actions_taken),
+        "abstained": bool(state.get("abstained", False)),
+        "language": str(state.get("language", "")),
+        "llm_calls": int(state.get("llm_calls", 0)),
+        "quota_exhausted": bool(state.get("quota_exhausted", False)),
+        "latency_ms": round(float(latency_ms), 2),
+    }
