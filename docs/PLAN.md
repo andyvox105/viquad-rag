@@ -1,6 +1,6 @@
 # Implementation Plan: Vietnamese RAG on Burr
 
-Dựa trên [PRD.md](./PRD.md), [GLOSSARY.md](../GLOSSARY.md) và [ADR 0001](./adr/0001-public-demo-stores-no-question-content.md). Mỗi milestone có điều kiện hoàn thành đo được. Chưa có milestone nào được thực hiện.
+Dựa trên [PRD.md](./PRD.md), [GLOSSARY.md](../GLOSSARY.md) và [ADR 0001](./adr/0001-public-demo-stores-no-question-content.md). Mỗi milestone có điều kiện hoàn thành đo được.
 
 ## M-1. Xác minh sự kiện (trước khi viết code)
 - [x] HF Spaces Gradio "CPU basic" (2 vCPU, 16 GB, FREE): người dùng xác nhận từ trang tạo Space (2026-12-24). Còn nên tạo Space thử khi tới M5 để chắc không bị chặn.
@@ -61,6 +61,10 @@ Dựa trên [PRD.md](./PRD.md), [GLOSSARY.md](../GLOSSARY.md) và [ADR 0001](./a
 
 ## Phụ thuộc
 M-1 → M0 → M1 → (M2, M3 song song được) → M4 → M5. M1 phụ thuộc baseline của M0.
+
+## Quy tắc cập nhật GitHub Issue & Label (bắt buộc)
+- Khi hoàn thành và đóng một Issue: **bắt buộc** gỡ các nhãn trạng thái (`ready-for-agent`, `blocked`, `needs-info`).
+- Khi Issue tiền đề đã đóng theo mục **Phụ thuộc**: **bắt buộc** gỡ `blocked` và gắn `ready-for-agent` cho các Issue kế tiếp đã đủ điều kiện triển khai.
 
 ## Rủi ro cần theo dõi
 - Hạn mức Gemini hoặc chính sách HF Spaces thay đổi.
