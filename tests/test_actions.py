@@ -250,6 +250,41 @@ def test_build_app_writes_nothing_when_tracking_disabled(tmp_path):
     assert list(tmp_path.iterdir()) == []
 
 
+def test_retrieve_hybrid_parallel_matches_sequential():
+    dense_passages = [
+        {"passage_id": "p1", "title": "T1", "context": "C1", "score": 0.9},
+        {"passage_id": "p2", "title": "T2", "context": "C2", "score": 0.7},
+    ]
+    sparse_passages = [
+        {"passage_id": "p2", "title": "T2", "context": "C2", "score": 4.2},
+        {"passage_id": "p3", "title": "T3", "context": "C3", "score": 3.1},
+    ]
+    state = State({"question": "C2 là gì?", "retrieval_query": "C2 là gì?", "query_embedding": [0.1, 0.9]})
+    store = FakePassageStore(dense_passages)
+    sparse = FakeSparseRetriever(sparse_passages)
+
+    _, seq_state = retrieve_hybrid(
+        state,
+        store=store,
+        sparse_retriever=sparse,
+        candidate_k=5,
+        top_k=3,
+        use_reranker=False,
+        parallel_retrieval=False,
+    )
+    _, par_state = retrieve_hybrid(
+        state,
+        store=store,
+        sparse_retriever=sparse,
+        candidate_k=5,
+        top_k=3,
+        use_reranker=False,
+        parallel_retrieval=True,
+    )
+    assert seq_state["retrieved_passages"] == par_state["retrieved_passages"]
+    assert seq_state["top_score"] == par_state["top_score"]
+
+
 def test_groq_llm_client_success_and_fallback():
     from viquad_rag.adapters import GroqLLMClient
     from viquad_rag.interfaces import QuotaExhaustedError

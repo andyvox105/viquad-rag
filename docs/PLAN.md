@@ -43,11 +43,17 @@ Dựa trên [PRD.md](./PRD.md), [GLOSSARY.md](../GLOSSARY.md) và [ADR 0001](./a
 **Xong khi**: test khôi phục phiên pass; cấu hình public được kiểm tra không ghi câu hỏi.
 
 ## M4. Hooks, tracing, parallelism
-- [ ] Hook đo độ trễ từng **Burr Action**.
-- [ ] Tracing các sub-step (embed, vector search, BM25, rerank).
-- [ ] Thử chạy song song dense và BM25; giữ lại chỉ khi đo được lợi ích.
+- [x] Hook đo độ trễ từng **Burr Action** (`LatencyMetricsHook` với `PreRunStepHook`/`PostRunStepHook` trong [hooks.py](../src/viquad_rag/hooks.py), chỉ ghi metadata ẩn danh theo ADR 0001).
+- [x] Tracing các sub-step (`embed`, `dense_search`, `bm25_search`, `rrf_fusion`, `rerank`) qua `__tracer: TracerFactory` + `PreStartSpanHook`/`PostEndSpanHook`.
+- [x] Thử chạy song song dense và BM25 (`parallel_retrieval=True` với `ThreadPoolExecutor(max_workers=2)`); giữ lại chỉ khi đo được lợi ích.
 
-**Xong khi**: bảng độ trễ theo bước; quyết định có giữ parallelism hay không, kèm số liệu.
+**Số liệu benchmark M4** (50 câu `validation`, [m4_latency_benchmark.json](../data/m4_latency_benchmark.json)):
+- **Theo Burr Action (tuần tự)**: `detect_language` 0.039 ms | `embed_query` 86.779 ms (p95 101.45 ms) | `retrieve_hybrid` 13.483 ms (p95 17.519 ms) | `rerank` 812.553 ms (p95 1095.90 ms) | `abstain_with_hint` 0.030 ms.
+- **Theo sub-step span (tuần tự)**: `embed` 86.719 ms | `dense_search` 3.657 ms | `bm25_search` 9.722 ms | `rrf_fusion` 0.025 ms | `rerank` 812.456 ms.
+- **So sánh tuần tự vs song song**: `retrieve_hybrid` giảm từ 13.483 ms xuống 10.341 ms (-3.14 ms), nhưng e2e chỉ đổi từ 913.164 ms sang 911.226 ms (p95 1186.825 ms vs 1261.351 ms) vì `rerank` chiếm ~89% thời gian.
+- **Quyết định**: Giữ mặc định `parallel_retrieval=False` (vẫn giữ cờ cấu hình), không bật song song mặc định vì lợi ích e2e không đáng kể (~0.2%) và chế độ tuần tự giữ được span tách biệt cho `dense_search` và `bm25_search`.
+
+**Xong khi**: bảng độ trễ theo bước; quyết định có giữ parallelism hay không, kèm số liệu. *(Đã xong 2026-12-29)*
 
 ## M5. Sản phẩm, bảo mật, deploy
 - [ ] Gradio: hỏi đáp có trích dẫn, hiển thị chuỗi bước, bảng số liệu eval, thông báo về dữ liệu gửi tới Gemini.
@@ -63,7 +69,8 @@ Dựa trên [PRD.md](./PRD.md), [GLOSSARY.md](../GLOSSARY.md) và [ADR 0001](./a
 M-1 → M0 → M1 → (M2, M3 song song được) → M4 → M5. M1 phụ thuộc baseline của M0.
 
 ## Quy tắc Git & GitHub Issue / Label (bắt buộc)
-- Khi hoàn thành mỗi milestone (đã pass kiểm thử): **bắt buộc** `git commit` theo Conventional Commits và `git push origin main` (chỉ push nhánh thường, không force-push).
+- Khi bắt đầu một task hoặc milestone mới: **bắt buộc** tạo một branch riêng (ví dụ `feat/m4-...`, `fix/...`) từ `main` trước khi thực hiện thay đổi.
+- Khi hoàn thành task hoặc milestone (đã pass kiểm thử và đạt yêu cầu): **không** tự `git commit` hay `git push`; để thay đổi ở working tree trên branch riêng để người dùng tự review, commit, push và tạo MR/PR vào `main`.
 - Khi hoàn thành và đóng một Issue: **bắt buộc** gỡ các nhãn trạng thái (`ready-for-agent`, `blocked`, `needs-info`).
 - Khi Issue tiền đề đã đóng theo mục **Phụ thuộc**: **bắt buộc** gỡ `blocked` và gắn `ready-for-agent` cho các Issue kế tiếp đã đủ điều kiện triển khai.
 

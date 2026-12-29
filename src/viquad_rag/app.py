@@ -1,11 +1,12 @@
 """Burr application builder for the branching RAG pipeline."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, Literal
 
 from burr.core import Application, ApplicationBuilder, default, expr, when
 from burr.core.persistence import SQLitePersister
+from burr.lifecycle import LifecycleAdapter
 from burr.tracking import LocalTrackingClient
 
 from viquad_rag.actions import (
@@ -48,6 +49,8 @@ def build_app(
     enable_persistence: bool = False,
     persister_db_path: str = ".burr/state.db",
     resume: bool = False,
+    parallel_retrieval: bool = False,
+    hooks: Sequence[LifecycleAdapter] | None = None,
 ) -> Application:
     """Build the branching Burr application with bound dependencies."""
     if mode not in ("public", "local"):
@@ -71,6 +74,7 @@ def build_app(
             candidate_k=candidate_k,
             top_k=top_k,
             use_reranker=reranker_active,
+            parallel_retrieval=parallel_retrieval,
         ),
         "grade_with_llm": grade_with_llm.bind(llm=llm, max_llm_calls=max_llm_calls),
         "abstain_with_hint": abstain_with_hint,
@@ -158,6 +162,8 @@ def build_app(
     if enable_tracking:
         tracker = LocalTrackingClient(project=tracking_project, storage_dir=tracking_dir)
         builder = builder.with_tracker(tracker)
+    if hooks:
+        builder = builder.with_hooks(*hooks)
     return builder.build()
 
 
@@ -165,9 +171,10 @@ def extract_anonymous_metadata(
     actions_taken: list[str],
     state: Mapping[str, Any],
     latency_ms: float,
+    metrics_hook: Any | None = None,
 ) -> dict[str, Any]:
     """Extract ADR 0001-compliant anonymous run metadata without question content."""
-    return {
+    metadata: dict[str, Any] = {
         "actions_taken": list(actions_taken),
         "abstained": bool(state.get("abstained", False)),
         "language": str(state.get("language", "")),
@@ -175,3 +182,7 @@ def extract_anonymous_metadata(
         "quota_exhausted": bool(state.get("quota_exhausted", False)),
         "latency_ms": round(float(latency_ms), 2),
     }
+    if metrics_hook is not None:
+        metadata["action_timings"] = list(metrics_hook.action_timings)
+        metadata["span_timings"] = list(metrics_hook.span_timings)
+    return metadata
