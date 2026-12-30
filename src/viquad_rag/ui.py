@@ -8,6 +8,11 @@ from typing import Any
 
 import gradio as gr
 
+try:
+    import spaces  # type: ignore[import-not-found]
+except ImportError:
+    spaces = None
+
 from viquad_rag.app import build_app, extract_anonymous_metadata
 from viquad_rag.hooks import LatencyMetricsHook
 from viquad_rag.interfaces import (
@@ -304,6 +309,9 @@ def create_demo(
             metrics_hook=hook,
         )
         return final_state, metadata
+
+    if spaces is not None:
+        _execute_rag = spaces.GPU(_execute_rag)
 
     def handle_ask(
         question: str, ui_lang: str, request: gr.Request
