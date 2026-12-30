@@ -70,9 +70,8 @@ M-1 → M0 → M1 → (M2, M3 song song được) → M4 → M5. M1 phụ thuộ
 
 ## Quy tắc Git & GitHub Issue / Label (bắt buộc)
 - Khi bắt đầu một task hoặc milestone mới: **bắt buộc** tạo một branch riêng (ví dụ `feat/m4-...`, `fix/...`) từ `main` trước khi thực hiện thay đổi.
-- Khi hoàn thành task hoặc milestone (đã pass kiểm thử và đạt yêu cầu): **không** tự `git commit` hay `git push`; để thay đổi ở working tree trên branch riêng để người dùng tự review, commit, push và tạo MR/PR vào `main`.
-- Khi hoàn thành và đóng một Issue: **bắt buộc** gỡ các nhãn trạng thái (`ready-for-agent`, `blocked`, `needs-info`).
-- Khi Issue tiền đề đã đóng theo mục **Phụ thuộc**: **bắt buộc** gỡ `blocked` và gắn `ready-for-agent` cho các Issue kế tiếp đã đủ điều kiện triển khai.
+- Khi người dùng yêu cầu commit code (ví dụ `/git-commit`): **tự động** `git commit` theo Conventional Commits, `git push` nhánh hiện tại lên `origin`, và cập nhật GitHub Issue tương ứng (comment tiến độ/commit SHA; gỡ `ready-for-agent`/`blocked`/`needs-info` khi hoàn thành và gắn `ready-for-agent` cho Issue kế tiếp nếu Issue tiền đề đã đóng theo mục **Phụ thuộc**).
+- Không tự merge/push trực tiếp vào `main`; luôn giữ PR/MR để người dùng review trước khi vào `main`.
 
 ## Rủi ro cần theo dõi
 - Hạn mức Gemini hoặc chính sách HF Spaces thay đổi.
