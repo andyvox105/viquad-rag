@@ -124,6 +124,27 @@ def test_graph_vi_high_score_skips_rewrite_and_answers():
     assert state["llm_calls"] == 1
 
 
+def test_generate_answer_honors_abstain_prefix():
+    app = build_app(
+        embedder=FakeEmbedder([0.2, 0.8]),
+        store=FakePassageStore(_sample_passages(3, score=0.9)),
+        llm=FakeLLMClient("[ABSTAIN] Đoạn văn không đề cập đến năm 1999."),
+        sparse_retriever=FakeSparseRetriever(_sample_passages(3, score=0.9)),
+        reranker=FakeReranker(scores=[0.92, 0.5, 0.2]),
+        use_reranker=True,
+        high_threshold=0.65,
+        low_threshold=0.35,
+    )
+    action_obj, _, state = app.run(
+        halt_after=["generate_answer", "abstain_with_hint"],
+        inputs={"question": "Sự kiện này diễn ra năm 1999 phải không?"},
+    )
+    assert action_obj.name == "generate_answer"
+    assert state["abstained"] is True
+    assert not state["answer"].startswith("[ABSTAIN]")
+    assert state["cited_passage_ids"] == ["p1"]
+
+
 def test_graph_low_score_abstains_with_zero_llm_calls():
     llm = FakeLLMClient("Should not be called")
     app = build_app(
