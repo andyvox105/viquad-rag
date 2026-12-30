@@ -1,11 +1,68 @@
 """Startup helpers to hydrate ChromaDB and BM25 index from passages.jsonl."""
 
 import json
+import os
 from pathlib import Path
+import shutil
+import tarfile
 
 from viquad_rag.adapters import ChromaPassageStore
 from viquad_rag.interfaces import Embedder
 from viquad_rag.retrieval import BM25PassageIndex
+
+
+def _hydrate_from_hf_hub(
+    passages_path: Path,
+    persist_dir: str,
+    repo_id: str,
+) -> bool:
+    """Download pre-built Passages (and optional Chroma archive) from a HF Dataset repo."""
+    from huggingface_hub import hf_hub_download
+
+    token = os.environ.get("HF_TOKEN") or None
+    passages_filename = os.environ.get("HF_PASSAGES_FILENAME", "passages.jsonl")
+    downloaded = hf_hub_download(
+        repo_id=repo_id,
+        filename=passages_filename,
+        repo_type="dataset",
+        token=token,
+    )
+    passages_path.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(downloaded, passages_path)
+
+    chroma_filename = os.environ.get("HF_CHROMA_FILENAME", "").strip()
+    chroma_path = Path(persist_dir)
+    if chroma_filename and (not chroma_path.exists() or not any(chroma_path.iterdir())):
+        archive_path = hf_hub_download(
+            repo_id=repo_id,
+            filename=chroma_filename,
+            repo_type="dataset",
+            token=token,
+        )
+        chroma_path.mkdir(parents=True, exist_ok=True)
+        with tarfile.open(archive_path, "r:gz") as tar:
+            tar.extractall(path=chroma_path, filter="data")
+    return True
+
+
+def ensure_passages_ready(
+    passages_path: str | Path = "data/passages.jsonl",
+    persist_dir: str = ".chroma",
+) -> Path:
+    """Ensure passages.jsonl exists locally via HF Dataset cache or UIT-ViQuAD2.0 ingest."""
+    path = Path(passages_path)
+    if path.exists():
+        return path
+
+    repo_id = os.environ.get("HF_PASSAGES_REPO", "").strip()
+    if repo_id:
+        _hydrate_from_hf_hub(path, persist_dir=persist_dir, repo_id=repo_id)
+        return path
+
+    from viquad_rag.ingest import run_ingest
+
+    run_ingest(data_dir=path.parent, chroma_dir=Path(persist_dir), index_chroma=False)
+    return path
 
 
 def load_passages(passages_path: str | Path = "data/passages.jsonl") -> list[dict]:
@@ -24,8 +81,9 @@ def ensure_chroma_ready(
     collection_name: str = "viquad_passages",
     batch_size: int = 32,
 ) -> tuple[ChromaPassageStore, list[dict]]:
-    """Return a populated ChromaPassageStore, indexing Passages on first startup if empty."""
-    passages = load_passages(passages_path)
+    """Return a populated ChromaPassageStore, hydrating Passages and indexing if empty."""
+    resolved_path = ensure_passages_ready(passages_path=passages_path, persist_dir=persist_dir)
+    passages = load_passages(resolved_path)
     store = ChromaPassageStore(persist_dir=persist_dir, collection_name=collection_name)
     if store.count == 0 and passages:
         texts = [f"{p.get('title', '')}\n{p['context']}" for p in passages]

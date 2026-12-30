@@ -24,6 +24,7 @@ def _env_bool(name: str, default: bool) -> bool:
 
 def main() -> None:
     load_dotenv()
+    os.environ.setdefault("RERANKER_BACKEND", "onnx-int8")
     use_reranker = _env_bool("USE_RERANKER", True)
     high_threshold = float(os.environ.get("HIGH_THRESHOLD", "0.65"))
     low_threshold = float(os.environ.get("LOW_THRESHOLD", "0.35"))

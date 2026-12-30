@@ -174,7 +174,6 @@ tzdata==2026.6
 urllib3==2.8.1
 uvicorn==0.58.0
 uvloop==0.24.0
--e git+https://github.com/andyvox105/viquad-rag.git@dd78962363cf70ca2b039dfd2979a6701cdee243#egg=viquad_rag
 watchdog==7.1.1
 watchfiles==1.3.0
 websocket-client==1.9.2
