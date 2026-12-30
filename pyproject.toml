@@ -9,6 +9,7 @@ dependencies = [
     "chromadb",
     "sentence-transformers",
     "google-genai",
+    "gradio",
     "python-dotenv",
     "pytest",
 ]

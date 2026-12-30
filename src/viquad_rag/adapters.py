@@ -2,36 +2,167 @@
 
 import math
 import os
-from typing import Any
+from pathlib import Path
+from typing import Any, Literal
 
 import chromadb
 import httpx
+import numpy as np
 from google import genai
 from sentence_transformers import CrossEncoder, SentenceTransformer
 
-from viquad_rag.interfaces import QuotaExhaustedError
+from viquad_rag.interfaces import LLMClient, QuotaExhaustedError
+
+BackendType = Literal["torch", "onnx", "onnx-int8"]
+
+
+def _export_and_load_onnx_session(
+    model_name: str,
+    model_cls: Any,
+    backend: BackendType,
+    onnx_cache_dir: str | Path,
+    input_names: list[str],
+    output_names: list[str],
+    dynamic_axes: dict[str, dict[int, str]],
+) -> tuple[Any, Any]:
+    """Export a HuggingFace model to ONNX (optionally INT8 quantized) and return (tokenizer, InferenceSession)."""
+    import onnxruntime as ort
+    import torch
+    from transformers import AutoTokenizer
+
+    slug = model_name.replace("/", "__")
+    cache_dir = Path(onnx_cache_dir) / slug
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    fp32_path = cache_dir / "model.onnx"
+    int8_path = cache_dir / "model_int8.onnx"
+    target_path = int8_path if backend == "onnx-int8" else fp32_path
+
+    tokenizer = AutoTokenizer.from_pretrained(model_name)
+
+    if not target_path.exists():
+        if not fp32_path.exists():
+            pt_model = model_cls.from_pretrained(model_name)
+            pt_model.eval()
+            dummy = tokenizer(
+                "vi dụ kiểm tra",
+                padding="max_length",
+                max_length=16,
+                truncation=True,
+                return_tensors="pt",
+            )
+            inputs = tuple(dummy[name] for name in input_names)
+            with torch.no_grad():
+                torch.onnx.export(
+                    pt_model,
+                    inputs,
+                    str(fp32_path),
+                    input_names=input_names,
+                    output_names=output_names,
+                    dynamic_axes=dynamic_axes,
+                    opset_version=17,
+                    dynamo=False,
+                )
+        if backend == "onnx-int8":
+            from onnxruntime.quantization import QuantType, quantize_dynamic
+
+            quantize_dynamic(
+                model_input=str(fp32_path),
+                model_output=str(int8_path),
+                weight_type=QuantType.QInt8,
+                op_types_to_quantize=["MatMul"],
+                per_channel=True,
+            )
+
+    sess_opts = ort.SessionOptions()
+    sess_opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+    session = ort.InferenceSession(
+        str(target_path),
+        sess_options=sess_opts,
+        providers=["CPUExecutionProvider"],
+    )
+    return tokenizer, session
 
 
 class BgeM3Embedder:
-    """Local dense embedder backed by BAAI/bge-m3."""
+    """Local dense embedder backed by BAAI/bge-m3 (PyTorch or ONNX/ONNX-int8)."""
 
-    def __init__(self, model_name: str = "BAAI/bge-m3") -> None:
-        self._model = SentenceTransformer(model_name)
+    def __init__(
+        self,
+        model_name: str = "BAAI/bge-m3",
+        backend: BackendType | None = None,
+        onnx_cache_dir: str | Path = ".onnx_cache",
+    ) -> None:
+        self.backend: str = backend or os.environ.get("EMBEDDER_BACKEND", "torch")
+        self._model_name = model_name
+        self._model: SentenceTransformer | None = None
+        self._tokenizer: Any = None
+        self._session: Any = None
+
+        if self.backend == "torch":
+            self._model = SentenceTransformer(model_name)
+        elif self.backend in ("onnx", "onnx-int8"):
+            from transformers import AutoModel
+
+            self._tokenizer, self._session = _export_and_load_onnx_session(
+                model_name=model_name,
+                model_cls=AutoModel,
+                backend=self.backend,  # type: ignore[arg-type]
+                onnx_cache_dir=onnx_cache_dir,
+                input_names=["input_ids", "attention_mask"],
+                output_names=["last_hidden_state"],
+                dynamic_axes={
+                    "input_ids": {0: "batch", 1: "seq"},
+                    "attention_mask": {0: "batch", 1: "seq"},
+                    "last_hidden_state": {0: "batch", 1: "seq"},
+                },
+            )
+        else:
+            raise ValueError(f"Unsupported embedder backend: {self.backend!r}")
+
+    def _encode_onnx(self, texts: list[str], batch_size: int = 32) -> list[list[float]]:
+        assert self._tokenizer is not None and self._session is not None
+        all_vecs: list[list[float]] = []
+        for start in range(0, len(texts), batch_size):
+            batch = texts[start : start + batch_size]
+            encoded = self._tokenizer(
+                batch,
+                padding=True,
+                truncation=True,
+                max_length=512,
+                return_tensors="np",
+            )
+            outputs = self._session.run(
+                ["last_hidden_state"],
+                {
+                    "input_ids": encoded["input_ids"].astype(np.int64),
+                    "attention_mask": encoded["attention_mask"].astype(np.int64),
+                },
+            )
+            cls_vecs = outputs[0][:, 0, :]
+            norms = np.linalg.norm(cls_vecs, axis=1, keepdims=True)
+            norms = np.clip(norms, a_min=1e-12, a_max=None)
+            normalized = cls_vecs / norms
+            all_vecs.extend(normalized.tolist())
+        return all_vecs
 
     def embed_query(self, text: str) -> list[float]:
-        vec = self._model.encode(text, normalize_embeddings=True)
-        return vec.tolist()
+        if self._model is not None:
+            vec = self._model.encode(text, normalize_embeddings=True)
+            return vec.tolist()
+        return self._encode_onnx([text], batch_size=1)[0]
 
     def embed_passages(
         self, texts: list[str], batch_size: int = 32
     ) -> list[list[float]]:
-        vecs = self._model.encode(
-            texts,
-            batch_size=batch_size,
-            normalize_embeddings=True,
-            show_progress_bar=True,
-        )
-        return vecs.tolist()
+        if self._model is not None:
+            vecs = self._model.encode(
+                texts,
+                batch_size=batch_size,
+                normalize_embeddings=True,
+                show_progress_bar=True,
+            )
+            return vecs.tolist()
+        return self._encode_onnx(texts, batch_size=batch_size)
 
 
 class ChromaPassageStore:
@@ -101,15 +232,65 @@ def _is_quota_error(exc: Exception) -> bool:
 
 
 class BgeReranker:
-    """Local multilingual cross-encoder reranker."""
+    """Local multilingual cross-encoder reranker (PyTorch or ONNX/ONNX-int8)."""
 
     def __init__(
         self,
         model_name: str = "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1",
         max_candidates: int = 20,
+        backend: BackendType | None = None,
+        onnx_cache_dir: str | Path = ".onnx_cache",
     ) -> None:
-        self._model = CrossEncoder(model_name)
+        self.backend: str = backend or os.environ.get("RERANKER_BACKEND", "torch")
         self._max_candidates = max_candidates
+        self._model: CrossEncoder | None = None
+        self._tokenizer: Any = None
+        self._session: Any = None
+
+        if self.backend == "torch":
+            self._model = CrossEncoder(model_name)
+        elif self.backend in ("onnx", "onnx-int8"):
+            from transformers import AutoModelForSequenceClassification
+
+            self._tokenizer, self._session = _export_and_load_onnx_session(
+                model_name=model_name,
+                model_cls=AutoModelForSequenceClassification,
+                backend=self.backend,  # type: ignore[arg-type]
+                onnx_cache_dir=onnx_cache_dir,
+                input_names=["input_ids", "attention_mask"],
+                output_names=["logits"],
+                dynamic_axes={
+                    "input_ids": {0: "batch", 1: "seq"},
+                    "attention_mask": {0: "batch", 1: "seq"},
+                    "logits": {0: "batch"},
+                },
+            )
+        else:
+            raise ValueError(f"Unsupported reranker backend: {self.backend!r}")
+
+    def _predict_onnx(self, pairs: list[tuple[str, str]]) -> list[float]:
+        assert self._tokenizer is not None and self._session is not None
+        queries = [q for q, _ in pairs]
+        docs = [d for _, d in pairs]
+        encoded = self._tokenizer(
+            queries,
+            docs,
+            padding=True,
+            truncation=True,
+            max_length=512,
+            return_tensors="np",
+        )
+        outputs = self._session.run(
+            ["logits"],
+            {
+                "input_ids": encoded["input_ids"].astype(np.int64),
+                "attention_mask": encoded["attention_mask"].astype(np.int64),
+            },
+        )
+        logits = outputs[0]
+        if logits.ndim == 2:
+            return [float(x) for x in logits[:, 0]]
+        return [float(x) for x in logits]
 
     def rerank(self, query: str, passages: list[dict], top_k: int = 5) -> list[dict]:
         """Rerank up to max_candidates Passages and return top_k with sigmoid scores."""
@@ -117,7 +298,10 @@ class BgeReranker:
             return []
         candidates = passages[: self._max_candidates]
         pairs = [(query, f"{p.get('title', '')}\n{p['context']}") for p in candidates]
-        raw_scores = self._model.predict(pairs)
+        if self._model is not None:
+            raw_scores = self._model.predict(pairs)
+        else:
+            raw_scores = self._predict_onnx(pairs)
 
         scored: list[dict] = []
         for p, raw in zip(candidates, raw_scores):
@@ -230,3 +414,13 @@ class GroqLLMClient:
         raise QuotaExhaustedError(
             "All configured Groq models exceeded their quota."
         ) from last_quota_exc
+
+
+def create_llm_client(provider: str | None = None) -> LLMClient:
+    """Create the configured LLMClient (defaults to GeminiLLMClient)."""
+    selected = (provider or os.environ.get("LLM_PROVIDER", "gemini")).strip().lower()
+    if selected == "gemini":
+        return GeminiLLMClient()
+    if selected == "groq":
+        return GroqLLMClient()
+    raise ValueError(f"Unsupported LLM_PROVIDER: {selected!r}. Expected 'gemini' or 'groq'.")
