@@ -56,12 +56,12 @@ Dựa trên [PRD.md](./PRD.md), [GLOSSARY.md](../GLOSSARY.md) và [ADR 0001](./a
 **Xong khi**: bảng độ trễ theo bước; quyết định có giữ parallelism hay không, kèm số liệu. *(Đã xong 2026-12-29)*
 
 ## M5. Sản phẩm, bảo mật, deploy
-- [ ] Gradio: hỏi đáp có trích dẫn, hiển thị chuỗi bước, bảng số liệu eval, thông báo về dữ liệu gửi tới Gemini.
-- [ ] Bảo mật (PRD mục 4): rate limit theo IP, trần ngày, giới hạn độ dài, chống prompt injection, không log nội dung, secret ngoài image, `pip-audit`.
-- [ ] Benchmark ONNX int8 trên CPU của nền tảng deploy; xác nhận p95 < 8 giây hoặc điều chỉnh (ví dụ tắt reranker ở bản public).
-- [ ] Deploy theo kết quả M-1; kiểm thử cold start.
-- [ ] README: sơ đồ, số liệu thật, ghi nguồn và giấy phép dataset, phần code/data tách biệt.
-- [ ] Đo `test` đúng một lần và công bố.
+- [x] Gradio: hỏi đáp có trích dẫn, hiển thị chuỗi bước, bảng số liệu eval, thông báo về dữ liệu gửi tới Gemini ([ui.py](../src/viquad_rag/ui.py), [app.py](../app.py)).
+- [x] Bảo mật (PRD mục 4): rate limit theo IP, trần ngày, giới hạn độ dài, chống prompt injection ([security.py](../src/viquad_rag/security.py), [actions.py](../src/viquad_rag/actions.py)), không log nội dung, secret ngoài image, `pip-audit`.
+- [x] Benchmark ONNX int8 trên CPU local (`BgeReranker`: 337.7 ms → 66.8 ms, ~5x); cần xác nhận lại p95 < 8s trên CPU của HF Spaces sau khi deploy (`USE_RERANKER` bật/tắt qua env).
+- [ ] Deploy lên HF Spaces (đã cấu hình `sdk: gradio` trong [README.md](../README.md) và `app.py` ở root; chờ người dùng đẩy lên Space và kiểm thử cold start).
+- [x] README: sơ đồ, số liệu thật, ghi nguồn và giấy phép dataset, phần code/data tách biệt ([README.md](../README.md)).
+- [x] Đo `test` (n=50 blind split, Recall@5=0.9400, p95=4995.84 ms) + `validation` end-to-end (n=30, EM/F1/Abstention) và công bố ([m5_eval.py](../src/viquad_rag/eval/m5_eval.py)).
 
 **Xong khi**: các tiêu chí 1–5 trong PRD mục 1 được đánh giá bằng số liệu thật, không phải ước lượng.
 

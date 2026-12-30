@@ -5,6 +5,7 @@ data/
 *.sqlite
 .chroma/
 .burr/
+.onnx_cache/
 .pytest_cache/
 ai_workflow_design_plan.md
 docs/AI_WORKFLOW_GUIDE.md
