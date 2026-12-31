@@ -11,12 +11,20 @@ from viquad_rag.interfaces import Embedder
 from viquad_rag.retrieval import BM25PassageIndex
 
 
+_EVAL_ARTIFACT_FILES = (
+    "m1_eval_validation.json",
+    "m5_val_eval.json",
+    "m5_test_eval.json",
+    "m5_eval_samples.json",
+)
+
+
 def _hydrate_from_hf_hub(
     passages_path: Path,
     persist_dir: str,
     repo_id: str,
 ) -> bool:
-    """Download pre-built Passages (and optional Chroma archive) from a HF Dataset repo."""
+    """Download pre-built Passages (and optional Chroma/eval artifacts) from a HF Dataset repo."""
     from huggingface_hub import hf_hub_download
 
     token = os.environ.get("HF_TOKEN") or None
@@ -29,6 +37,20 @@ def _hydrate_from_hf_hub(
     )
     passages_path.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(downloaded, passages_path)
+
+    for eval_name in _EVAL_ARTIFACT_FILES:
+        dest = passages_path.parent / eval_name
+        if not dest.exists():
+            try:
+                cached = hf_hub_download(
+                    repo_id=repo_id,
+                    filename=eval_name,
+                    repo_type="dataset",
+                    token=token,
+                )
+                shutil.copy2(cached, dest)
+            except Exception:
+                pass
 
     chroma_filename = os.environ.get("HF_CHROMA_FILENAME", "").strip()
     chroma_path = Path(persist_dir)
