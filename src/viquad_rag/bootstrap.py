@@ -64,6 +64,19 @@ def _hydrate_from_hf_hub(
         chroma_path.mkdir(parents=True, exist_ok=True)
         with tarfile.open(archive_path, "r:gz") as tar:
             tar.extractall(path=chroma_path, filter="data")
+
+    onnx_filename = os.environ.get("HF_ONNX_FILENAME", "").strip()
+    onnx_path = Path(os.environ.get("ONNX_CACHE_DIR", ".onnx_cache"))
+    if onnx_filename and (not onnx_path.exists() or not any(onnx_path.iterdir())):
+        archive_path = hf_hub_download(
+            repo_id=repo_id,
+            filename=onnx_filename,
+            repo_type="dataset",
+            token=token,
+        )
+        onnx_path.mkdir(parents=True, exist_ok=True)
+        with tarfile.open(archive_path, "r:gz") as tar:
+            tar.extractall(path=onnx_path, filter="data")
     return True
 
 

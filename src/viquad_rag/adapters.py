@@ -43,6 +43,20 @@ def _export_and_load_onnx_session(
         if not fp32_path.exists():
             pt_model = model_cls.from_pretrained(model_name)
             pt_model.eval()
+
+            class _OnnxWrapper(torch.nn.Module):
+                def __init__(self, inner: torch.nn.Module, names: list[str]) -> None:
+                    super().__init__()
+                    self.inner = inner
+                    self.names = names
+
+                def forward(self, *args: torch.Tensor) -> torch.Tensor:
+                    kw = dict(zip(self.names, args))
+                    out = self.inner(**kw)
+                    return out[0] if isinstance(out, tuple) else out.last_hidden_state if hasattr(out, "last_hidden_state") else out.logits
+
+            wrapped = _OnnxWrapper(pt_model, input_names)
+            wrapped.eval()
             dummy = tokenizer(
                 "vi dụ kiểm tra",
                 padding="max_length",
@@ -53,7 +67,7 @@ def _export_and_load_onnx_session(
             inputs = tuple(dummy[name] for name in input_names)
             with torch.no_grad():
                 torch.onnx.export(
-                    pt_model,
+                    wrapped,
                     inputs,
                     str(fp32_path),
                     input_names=input_names,
