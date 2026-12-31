@@ -11,7 +11,7 @@ if _SRC_DIR not in sys.path:
 from dotenv import load_dotenv
 
 from viquad_rag.adapters import BgeM3Embedder, BgeReranker, create_llm_client
-from viquad_rag.bootstrap import ensure_chroma_ready, load_bm25_index
+from viquad_rag.bootstrap import ensure_chroma_ready, ensure_passages_ready, load_bm25_index
 from viquad_rag.ui import CUSTOM_CSS, create_demo
 
 
@@ -29,6 +29,7 @@ def main() -> None:
     high_threshold = float(os.environ.get("HIGH_THRESHOLD", "0.65"))
     low_threshold = float(os.environ.get("LOW_THRESHOLD", "0.35"))
 
+    ensure_passages_ready()
     embedder = BgeM3Embedder()
     store, passages = ensure_chroma_ready(embedder=embedder)
     bm25 = load_bm25_index(passages)
