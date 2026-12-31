@@ -10,7 +10,7 @@ pinned: false
 
 # Vietnamese RAG on Apache Burr
 
-> **Live Demo:** *Coming soon on Hugging Face Spaces (CPU Basic)*
+> **Live Demo:** [https://huggingface.co/spaces/Nguyet23/viquad-rag](https://huggingface.co/spaces/Nguyet23/viquad-rag)
 
 A transparent, bilingual-capable **Vietnamese Retrieval-Augmented Generation (RAG)** system built on **Apache Burr** and **UIT-ViQuAD2.0**. Unlike typical RAG demos that hallucinate when evidence is missing, this pipeline explicitly models **Abstention** (refusal with closest **Passage** hints), exposes every **Burr Action** decision step, and runs quantized **ONNX INT8** reranking on CPU.
 
